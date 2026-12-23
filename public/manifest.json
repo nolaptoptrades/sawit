@@ -1,0 +1,26 @@
+{
+  "name": "Sawit Tycoon: Oil Palm Estate Sim",
+  "short_name": "SawitTycoon",
+  "description": "Hardcore isometric oil palm (sawit) plantation tycoon with peatland hydrology, TBS FFA spoilage, truck logistics, and forestry audits.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0e1712",
+  "theme_color": "#1f3b2c",
+  "categories": ["games", "simulation", "strategy"],
+  "icons": [
+    {
+      "src": "./icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

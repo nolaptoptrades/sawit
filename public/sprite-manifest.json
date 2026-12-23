@@ -1,0 +1,76 @@
+{
+  "schemaVersion": "1.0.0",
+  "project": "Sawit Tycoon",
+  "projection": "isometric-2:1",
+  "baseTile": {
+    "width": 64,
+    "height": 32,
+    "anchorX": 32,
+    "anchorY": 16
+  },
+  "sprites": {
+    "tile_soil_mineral_rich": { "width": 64, "height": 40, "anchorX": 32, "anchorY": 16, "layer": "terrain", "notes": "Legal mineral soil, fertility 70-100, 8px extruded skirt" },
+    "tile_soil_mineral_mid": { "width": 64, "height": 40, "anchorX": 32, "anchorY": 16, "layer": "terrain", "notes": "Legal mineral soil, fertility 40-69" },
+    "tile_soil_mineral_poor": { "width": 64, "height": 40, "anchorX": 32, "anchorY": 16, "layer": "terrain", "notes": "Depleted mineral soil, fertility 0-39" },
+    "tile_peatland_wet": { "width": 64, "height": 40, "anchorX": 32, "anchorY": 16, "layer": "terrain", "notes": "Gambut peatland, waterLevel 60-100 (dark spongy brown)" },
+    "tile_peatland_optimal": { "width": 64, "height": 40, "anchorX": 32, "anchorY": 16, "layer": "terrain", "notes": "Gambut peatland, waterLevel 40-59" },
+    "tile_peatland_dry": { "width": 64, "height": 40, "anchorX": 32, "anchorY": 16, "layer": "terrain", "notes": "Over-drained gambut fire/subsidence risk, waterLevel 0-39" },
+    "tile_forest_legal_uncleared": { "width": 64, "height": 64, "anchorX": 32, "anchorY": 40, "layer": "terrain", "notes": "Secondary scrub / legal concession bush before clearing" },
+    "tile_forest_protected_canopy": { "width": 64, "height": 72, "anchorX": 32, "anchorY": 48, "layer": "terrain", "notes": "Protected rainforest (Kawasan Hutan) canopy with subtle boundary marker" },
+    "tile_encroached_border_overlay": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "overlay", "notes": "Red dashed diamond border marking illegal encroachment" },
+    "tile_water_overlay_high": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "overlay", "notes": "Standing flood sheen when waterLevel > 75" },
+    "tile_selection_cursor": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "overlay", "notes": "Selected/hovered tile highlight diamond" },
+
+    "parit_straight_ns": { "width": 64, "height": 36, "anchorX": 32, "anchorY": 18, "layer": "structure", "notes": "Dug drainage trench (parit) North-South axis" },
+    "parit_straight_ew": { "width": 64, "height": 36, "anchorX": 32, "anchorY": 18, "layer": "structure", "notes": "Dug drainage trench (parit) East-West axis" },
+    "parit_corner": { "width": 64, "height": 36, "anchorX": 32, "anchorY": 18, "layer": "structure", "notes": "Drainage trench L-junction" },
+    "parit_cross": { "width": 64, "height": 36, "anchorX": 32, "anchorY": 18, "layer": "structure", "notes": "Drainage trench 4-way junction" },
+    "parit_water_low": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "overlay", "notes": "Shallow water level inside trench" },
+    "parit_water_full": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "overlay", "notes": "Brimming monsoon water level inside trench" },
+
+    "road_dirt_good": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "road", "notes": "Condition 70-100%, packed laterite earth" },
+    "road_dirt_worn": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "road", "notes": "Condition 35-69%, shallow tire ruts" },
+    "road_dirt_mud": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "road", "notes": "Condition 0-34%, deep mud bog (high truck breakdown risk)" },
+    "road_mask_ne_sw": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "road", "notes": "Autotile bitmask variant for straight NE-SW road" },
+    "road_mask_nw_se": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "road", "notes": "Autotile bitmask variant for straight NW-SE road" },
+    "road_mask_cross": { "width": 64, "height": 32, "anchorX": 32, "anchorY": 16, "layer": "road", "notes": "Autotile 4-way intersection" },
+
+    "palm_stage_nursery_0": { "width": 64, "height": 48, "anchorX": 32, "anchorY": 32, "layer": "entity", "notes": "Pre-nursery polybag seedlings grid (Age 0-180d)" },
+    "palm_stage_nursery_1": { "width": 64, "height": 52, "anchorX": 32, "anchorY": 36, "layer": "entity", "notes": "Main nursery saplings (Age 181-365d)" },
+    "palm_stage_tbm_y1": { "width": 64, "height": 56, "anchorX": 32, "anchorY": 40, "layer": "entity", "notes": "TBM Year 1 immature palm, cost sink (Age 366-730d)" },
+    "palm_stage_tbm_y2": { "width": 64, "height": 64, "anchorX": 32, "anchorY": 48, "layer": "entity", "notes": "TBM Year 2 immature palm (Age 731-1095d)" },
+    "palm_stage_tbm_y3": { "width": 64, "height": 72, "anchorX": 32, "anchorY": 56, "layer": "entity", "notes": "TBM Year 3 pre-fruiting palm (Age 1096-1460d)" },
+    "palm_stage_tm_young": { "width": 64, "height": 80, "anchorX": 32, "anchorY": 64, "layer": "entity", "notes": "TM harvestable young palm (Years 4-8)" },
+    "palm_stage_tm_peak": { "width": 64, "height": 92, "anchorX": 32, "anchorY": 76, "layer": "entity", "notes": "TM peak-yield tall palm (Years 9-18)" },
+    "palm_stage_tm_old": { "width": 64, "height": 96, "anchorX": 32, "anchorY": 80, "layer": "entity", "notes": "TM aging palm with slender trunk (Years 19-24)" },
+    "palm_stage_senescent": { "width": 64, "height": 96, "anchorX": 32, "anchorY": 80, "layer": "entity", "notes": "Year 25+ replant-required palm, yellowed fronds" },
+    "palm_tbs_ready_badge": { "width": 20, "height": 20, "anchorX": 10, "anchorY": 10, "layer": "fx", "notes": "Orange fresh fruit bunch (TBS) ready-to-harvest indicator" },
+    "palm_stress_badge": { "width": 20, "height": 20, "anchorX": 10, "anchorY": 10, "layer": "fx", "notes": "Water/fertility stress warning icon" },
+
+    "building_mill_gate": { "width": 96, "height": 88, "anchorX": 48, "anchorY": 56, "layer": "entity", "footprint": [1, 1], "notes": "Estate PKS / weighing bridge exit gate" },
+    "building_estate_office": { "width": 80, "height": 72, "anchorX": 40, "anchorY": 48, "layer": "entity", "footprint": [1, 1], "notes": "Afdeling / estate headquarters & dispatch office" },
+    "building_nursery_pad": { "width": 64, "height": 48, "anchorX": 32, "anchorY": 32, "layer": "structure", "footprint": [1, 1], "notes": "Shaded seedling nursery shed pad" },
+
+    "truck_owned_ne": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Owned heavy sawit dump truck heading NE" },
+    "truck_owned_se": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Owned heavy sawit dump truck heading SE" },
+    "truck_owned_sw": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Owned heavy sawit dump truck heading SW" },
+    "truck_owned_nw": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Owned heavy sawit dump truck heading NW" },
+    "truck_rented_ne": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Rented contractor truck (yellow/rust) heading NE" },
+    "truck_rented_se": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Rented contractor truck heading SE" },
+    "truck_rented_sw": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Rented contractor truck heading SW" },
+    "truck_rented_nw": { "width": 48, "height": 32, "anchorX": 24, "anchorY": 22, "layer": "vehicle", "notes": "Rented contractor truck heading NW" },
+    "truck_breakdown_smoke": { "width": 32, "height": 32, "anchorX": 16, "anchorY": 28, "layer": "fx", "frames": 4, "notes": "Animated breakdown smoke plume" },
+
+    "fx_rain_streak": { "width": 16, "height": 32, "anchorX": 8, "anchorY": 16, "layer": "fx", "notes": "Diagonal tropical rain drop overlay" },
+    "fx_satellite_scan_beam": { "width": 64, "height": 128, "anchorX": 32, "anchorY": 112, "layer": "fx", "notes": "Monthly KLHK satellite audit scan sweep" },
+
+    "ui_icon_cash": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" },
+    "ui_icon_tbs": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" },
+    "ui_icon_ffa": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" },
+    "ui_icon_rain": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" },
+    "ui_icon_parit": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" },
+    "ui_icon_road": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" },
+    "ui_icon_audit": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" },
+    "ui_icon_truck": { "width": 24, "height": 24, "anchorX": 12, "anchorY": 12, "layer": "ui" }
+  }
+}
