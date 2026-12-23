@@ -39,7 +39,7 @@ export class GameEngine {
     // Load packed sprite atlas asynchronously if present (falls back cleanly to procedural rendering)
     const atlasLoaded = await this.atlas.load('./assets');
     const saved = await loadGameState();
-    if (saved && saved.grid && saved.grid.length === 20) {
+    if (saved && saved.grid && saved.grid.length === 32 && saved.parcels) {
       this.state = saved;
       pushNotification(this.state, 'Auto-save restored from IndexedDB.', 'info');
     }
@@ -82,7 +82,7 @@ export class GameEngine {
     }
 
     this.uiRefreshTimer += dt;
-    if (steppedDay || this.uiRefreshTimer >= 0.35) {
+    if (steppedDay || this.uiRefreshTimer >= 0.65) {
       this.uiRefreshTimer = 0;
       this.onStateChanged(this.state);
     }
@@ -95,6 +95,58 @@ export class GameEngine {
   }
 
   private bindEvents(): void {
+    window.addEventListener('keydown', (e) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const key = e.key.toLowerCase();
+      if (key === ' ') {
+        e.preventDefault();
+        this.state.speed = this.state.speed === 0 ? 1 : 0;
+        this.notifyUi();
+      } else if (key === 't') {
+        this.state.showTutorial = !this.state.showTutorial;
+        this.notifyUi();
+      } else if (key === 'm') {
+        audio.toggleMute();
+        this.notifyUi();
+      } else if (key === '+' || key === '=') {
+        this.camera.zoom *= 1.15;
+        clampCamera(this.camera);
+      } else if (key === '-' || key === '_') {
+        this.camera.zoom *= 0.87;
+        clampCamera(this.camera);
+      } else if (key === 'w' || key === 'arrowup') {
+        this.camera.y -= 36 / this.camera.zoom;
+        clampCamera(this.camera);
+      } else if (key === 's' || key === 'arrowdown') {
+        this.camera.y += 36 / this.camera.zoom;
+        clampCamera(this.camera);
+      } else if (key === 'a' || key === 'arrowleft') {
+        this.camera.x -= 36 / this.camera.zoom;
+        clampCamera(this.camera);
+      } else if (key === 'd' || key === 'arrowright') {
+        this.camera.x += 36 / this.camera.zoom;
+        clampCamera(this.camera);
+      } else {
+        const toolKeys: Record<string, typeof this.state.activeTool> = {
+          '1': 'inspect',
+          '2': 'clear',
+          '3': 'plant',
+          '4': 'harvest',
+          '5': 'replant',
+          '6': 'fertilize',
+          '7': 'parit',
+          '8': 'road',
+          '9': 'repair_road',
+          '0': 'extinguish'
+        };
+        if (toolKeys[key]) {
+          this.state.activeTool = toolKeys[key];
+          audio.playTap();
+          this.notifyUi();
+        }
+      }
+    });
+
     window.addEventListener('resize', () => this.renderer.resize(this.canvas));
 
     document.addEventListener('visibilitychange', () => {

@@ -1,11 +1,10 @@
 import {
   DAYS_PER_MONTH,
-  DAYS_PER_YEAR,
   GRID_SIZE,
   GameState,
-  PalmStage,
-  Tile,
-  Truck
+  LandParcel,
+  PARCEL_SIZE,
+  Tile
 } from '../core/types';
 import { clamp } from '../core/pwa';
 import { createInitialLaborState } from './labor';
@@ -17,41 +16,56 @@ function seededNoise(x: number, y: number): number {
   return s - Math.floor(s);
 }
 
-function createPalm(stage: PalmStage, ageDays: number, dayNow: number) {
-  return {
-    stage,
-    ageDays,
-    health: 86,
-    yieldReadyKg: stage === 'tm' ? 180 + Math.round(Math.random() * 140) : stage === 'senescent' ? 75 : 0,
-    lastHarvestDay: dayNow - 14,
-    fertilizedDaysLeft: stage === 'tm' ? 45 : 0
-  };
-}
-
+/**
+ * True Day-1 empty tycoon start:
+ * - 32x32 expandable world split into 16 parcels (8x8 tiles each)
+ * - Player owns ONLY parcel (1,1) — raw uncleared bush, 0 planted palms, 0 free income
+ * - 0 workers & 0 trucks until player hires/contracts them (no magical passive cash!)
+ */
 export function createInitialGameState(): GameState {
-  const grid: Tile[][] = [];
+  const parcels: LandParcel[] = [];
+  for (let py = 0; py < 4; py++) {
+    for (let px = 0; px < 4; px++) {
+      const isStarter = px === 1 && py === 1;
+      const isPeatZone = py >= 2;
+      const isProtectedForest = px >= 3 || (px === 2 && py === 0);
+      const buyPrice = isStarter
+        ? 0
+        : isProtectedForest
+          ? 38_000_000
+          : isPeatZone
+            ? 52_000_000
+            : 75_000_000;
+      parcels.push({
+        px,
+        py,
+        ownership: isStarter ? 'owned' : 'unowned',
+        permitType: isStarter ? 'legal_hgu' : 'none',
+        buyPrice,
+        monthlyRent: Math.round(buyPrice * 0.08),
+        isPeatZone,
+        isProtectedForest
+      });
+    }
+  }
 
+  const grid: Tile[][] = [];
   for (let y = 0; y < GRID_SIZE; y++) {
     const row: Tile[] = [];
     for (let x = 0; x < GRID_SIZE; x++) {
       const n = seededNoise(x, y);
-      const isPeatland = y >= 13 || (y >= 11 && x >= 11 && n > 0.35);
-      const isProtected = x >= 15 || (x >= 13 && y <= 5);
-
-      const baseFertility = isPeatland
-        ? 48 + Math.round(n * 22)
-        : 62 + Math.round(n * 28);
-
-      const waterLevel = isPeatland
-        ? 64 + Math.round(n * 22)
-        : 42 + Math.round(n * 24);
+      const px = Math.floor(x / PARCEL_SIZE);
+      const py = Math.floor(y / PARCEL_SIZE);
+      const parcel = parcels[py * 4 + px];
+      const isPeatland = parcel.isPeatZone;
+      const isProtected = parcel.isProtectedForest;
 
       row.push({
         x,
         y,
-        soilFertility: clamp(baseFertility, 25, 95),
+        soilFertility: clamp(isPeatland ? 50 + Math.round(n * 22) : 64 + Math.round(n * 26), 25, 95),
         isPeatland,
-        waterLevel: clamp(waterLevel, 15, 95),
+        waterLevel: clamp(isPeatland ? 64 + Math.round(n * 20) : 44 + Math.round(n * 20), 15, 95),
         roadCondition: 0,
         legality: isProtected ? 'protected_forest' : 'legal',
         cleared: false,
@@ -59,112 +73,44 @@ export function createInitialGameState(): GameState {
         palm: null,
         subsidenceMm: 0,
         fireIntensity: 0,
-        burned: false
+        burned: false,
+        owned: parcel.ownership === 'owned'
       });
     }
     grid.push(row);
   }
 
-  // Main estate road from Mill Gate (0,9)
-  for (let x = 0; x <= 10; x++) {
-    const t = grid[9][x];
-    t.cleared = true;
-    t.structure = x === 0 ? 'mill_gate' : 'road';
-    t.roadCondition = x === 0 ? 100 : 78 - Math.min(20, x);
-  }
-  for (let y = 5; y <= 14; y++) {
-    const t = grid[y][5];
-    t.cleared = true;
-    if (t.structure === 'none') {
-      t.structure = 'road';
-      t.roadCondition = 72;
-    }
-  }
+  // Tiny starter access gate & office on parcel (1,1) edge — NO pre-planted palms!
+  const gate = grid[12][8];
+  gate.cleared = true;
+  gate.structure = 'mill_gate';
+  gate.roadCondition = 90;
 
-  grid[8][2].cleared = true;
-  grid[8][2].structure = 'office';
-  grid[10][2].cleared = true;
-  grid[10][2].structure = 'nursery_pad';
+  const office = grid[11][8];
+  office.cleared = true;
+  office.structure = 'office';
 
-  for (let x = 2; x <= 11; x++) {
-    const t = grid[12][x];
-    if (t.structure === 'none') {
-      t.cleared = true;
-      t.structure = 'parit';
-      t.waterLevel = 62;
-    }
-  }
-
-  const starterCoords: Array<[number, number, PalmStage, number]> = [
-    [6, 7, 'tm', DAYS_PER_YEAR * 9],
-    [7, 7, 'tm', DAYS_PER_YEAR * 10],
-    [8, 7, 'tm', DAYS_PER_YEAR * 8],
-    [6, 8, 'tm', DAYS_PER_YEAR * 11],
-    [7, 8, 'tm', DAYS_PER_YEAR * 9],
-    [8, 8, 'tm', DAYS_PER_YEAR * 12],
-    [6, 10, 'tm', DAYS_PER_YEAR * 7],
-    [7, 10, 'tm', DAYS_PER_YEAR * 8],
-    [8, 10, 'tbm', DAYS_PER_YEAR * 2],
-    [9, 10, 'tbm', DAYS_PER_YEAR * 3],
-    [3, 10, 'nursery', 140],
-    [4, 10, 'nursery', 220],
-    [9, 8, 'senescent', DAYS_PER_YEAR * 25 + 60]
-  ];
-
-  for (const [x, y, stage, ageDays] of starterCoords) {
-    const t = grid[y][x];
-    t.cleared = true;
-    t.structure = 'palm';
-    t.palm = createPalm(stage, ageDays, 1);
-  }
-
-  const trucks: Truck[] = [
-    {
-      id: 1,
-      name: 'Owned Colt Diesel #1',
-      ownership: 'owned',
-      capacityKg: 5000,
-      status: 'idle',
-      condition: 86,
-      tripProgress: 0,
-      delayHoursRemaining: 0,
-      cargoBatchIds: [],
-      cargoMassKg: 0,
-      totalTrips: 0,
-      breakdowns: 0,
-      routeAvgRoadCond: 72,
-      dailyUpkeep: 350_000,
-      tripFee: 450_000
-    },
-    {
-      id: 2,
-      name: 'Rented Contractor #1',
-      ownership: 'rented',
-      capacityKg: 6000,
-      status: 'idle',
-      condition: 70,
-      tripProgress: 0,
-      delayHoursRemaining: 0,
-      cargoBatchIds: [],
-      cargoMassKg: 0,
-      totalTrips: 0,
-      breakdowns: 0,
-      routeAvgRoadCond: 72,
-      dailyUpkeep: 0,
-      tripFee: 1_650_000
-    }
-  ];
+  const entryRoad = grid[12][9];
+  entryRoad.cleared = true;
+  entryRoad.structure = 'road';
+  entryRoad.roadCondition = 88;
 
   const startCpo = 13_800;
+  const labor = createInitialLaborState();
+  // Start with 0 workers so money stays FLAT until the player hires & farms!
+  labor.crewCount = 0;
+  labor.angkongCount = 0;
+  labor.dailyCapacityKg = 0;
+  labor.assignedTask = 'clear';
 
   return {
-    version: 6,
-    cash: 260_000_000,
+    version: 7,
+    cash: 180_000_000, // Starting seed capital (no free income)
     totalRevenue: 0,
     totalExpenses: 0,
     day: 1,
     dayAccumulator: 0,
-    speed: 1,
+    speed: 0, // Start paused gently so player reads Step 1 without stress
     cpoPriceIdrPerKg: startCpo,
     tbsBasePriceIdrPerKg: Math.round(startCpo * 0.21),
     cpoHistory: [startCpo],
@@ -177,35 +123,42 @@ export function createInitialGameState(): GameState {
     nextAuditDay: DAYS_PER_MONTH,
     activeAudit: null,
     activeRegulation: null,
-    nextRegulationDay: 38,
+    nextRegulationDay: 50,
     cpoExportMultiplier: 1.0,
     fertilizerCostMultiplier: 1.0,
     wageMultiplier: 1.0,
-    grid,
-    tbsBatches: [],
     buyerChannel: 'ispo',
     certificationSuspendedDays: 0,
     rival: createInitialRivalState(),
     loanBalanceIdr: 0,
     insolvencyDays: 0,
     mill: createInitialMillState(),
-    labor: createInitialLaborState(),
-    trucks,
+    labor,
+    parcels,
+    grid,
+    tbsBatches: [],
+    trucks: [], // Player chooses when to hire rented truck or buy owned truck!
     notifications: [
       {
-        id: 10,
+        id: 1,
         day: 1,
-        text: 'Estate initialized. Full Phase 1–5 hardcore sim active: climate, labor, rivals, PKS mill, loans & sparklines.',
+        text: 'Welcome! Money stays flat until you hire workers, clear land, plant & sell TBS.',
         severity: 'info'
       }
     ],
     nextId: 100,
-    selectedTile: { x: 6, y: 7 },
+    selectedTile: { x: 10, y: 12 },
     hoverTile: null,
-    activeTool: 'inspect',
+    activeTool: 'clear',
     overlay: 'normal',
     autoHarvest: false,
     autoDispatch: true,
+    hudTab: 'ops',
+    showTutorial: true,
+    clearedCount: 0,
+    plantedCount: 0,
+    harvestedCount: 0,
+    soldCount: 0,
     lastSavedAt: Date.now()
   };
 }

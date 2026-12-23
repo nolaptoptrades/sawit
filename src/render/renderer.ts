@@ -1,8 +1,8 @@
-import { CameraState, GRID_SIZE, GameState, TILE_H, TILE_W, Tile } from '../core/types';
+import { CameraState, GRID_SIZE, GameState, PARCEL_SIZE, TILE_H, TILE_W, Tile } from '../core/types';
 import { gridToScreen } from '../core/iso';
 import { SpriteAtlas } from './atlas';
 import { getTerrainColors } from './colors';
-import { renderProceduralTerrainTile } from './terrainRenderer';
+import { TerrainTileCache } from './tileCache';
 
 export interface FloatingPopup {
   x: number;
@@ -13,11 +13,16 @@ export interface FloatingPopup {
   maxLife: number;
 }
 
+/**
+ * High-performance 2:1 isometric renderer backed by an offscreen TerrainTileCache.
+ * Blits pre-baked 64x42 diamond tiles via drawImage() for locked 60fps on mobile & desktop.
+ */
 export class IsometricRenderer {
   private ctx: CanvasRenderingContext2D;
   private width = 0;
   private height = 0;
   private atlas: SpriteAtlas;
+  private tileCache = new TerrainTileCache();
   private popups: FloatingPopup[] = [];
 
   constructor(canvas: HTMLCanvasElement, atlas: SpriteAtlas) {
@@ -48,54 +53,41 @@ export class IsometricRenderer {
     return { width: this.width, height: this.height };
   }
 
-  private getParitAxis(state: GameState, x: number, y: number): 'ew' | 'ns' | 'cross' {
-    const ew =
-      (x > 0 && state.grid[y][x - 1].structure === 'parit') ||
-      (x < GRID_SIZE - 1 && state.grid[y][x + 1].structure === 'parit');
-    const ns =
-      (y > 0 && state.grid[y - 1][x].structure === 'parit') ||
-      (y < GRID_SIZE - 1 && state.grid[y + 1][x].structure === 'parit');
-    if (ew && ns) return 'cross';
-    if (ns) return 'ns';
-    return 'ew';
+  private getTileCacheKey(tile: Tile, rainfallMm: number): string {
+    if (!tile.owned) {
+      return tile.legality === 'protected_forest' ? 'unowned_forest' : 'unowned_legal';
+    }
+    if (tile.structure === 'parit') return 'parit_base';
+    if (tile.structure === 'road' || tile.structure === 'mill_gate') {
+      return tile.roadCondition < 48 || (rainfallMm > 55 && tile.roadCondition < 72)
+        ? 'road_mud'
+        : 'road_good';
+    }
+    if (tile.isPeatland) return tile.waterLevel < 38 ? 'soil_peat_dry' : 'soil_peat_wet';
+    return tile.soilFertility >= 58 ? 'soil_lat_hi' : 'soil_lat_lo';
   }
 
   private getPalmSpriteKey(tile: Tile): string | null {
     const p = tile.palm;
     if (!p) return null;
-    if (p.stage === 'nursery') {
-      return p.ageDays < 180 ? 'palm_stage_nursery_0' : 'palm_stage_nursery_1';
-    }
-    if (p.stage === 'tbm') {
-      if (p.ageDays < 730) return 'palm_stage_tbm_y1';
-      if (p.ageDays < 1095) return 'palm_stage_tbm_y2';
-      return 'palm_stage_tbm_y3';
-    }
-    if (p.stage === 'tm') {
-      if (p.ageDays < 365 * 8) return 'palm_stage_tm_young';
-      if (p.ageDays < 365 * 18) return 'palm_stage_tm_peak';
-      return 'palm_stage_tm_old';
-    }
+    if (p.stage === 'nursery') return p.ageDays < 180 ? 'palm_stage_nursery_0' : 'palm_stage_nursery_1';
+    if (p.stage === 'tbm') return p.ageDays < 730 ? 'palm_stage_tbm_y1' : p.ageDays < 1095 ? 'palm_stage_tbm_y2' : 'palm_stage_tbm_y3';
+    if (p.stage === 'tm') return p.ageDays < 365 * 8 ? 'palm_stage_tm_young' : p.ageDays < 365 * 18 ? 'palm_stage_tm_peak' : 'palm_stage_tm_old';
     return 'palm_stage_senescent';
   }
 
   render(state: GameState, camera: CameraState, timeSec: number): void {
     const ctx = this.ctx;
-    ctx.clearRect(0, 0, this.width, this.height);
-
-    // Dark tropical backdrop
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, this.height);
-    bgGrad.addColorStop(0, '#0c1611');
-    bgGrad.addColorStop(1, '#12211a');
-    ctx.fillStyle = bgGrad;
+    ctx.fillStyle = '#0c1611';
     ctx.fillRect(0, 0, this.width, this.height);
 
     const z = camera.zoom;
     const hw = (TILE_W / 2) * z;
     const hh = (TILE_H / 2) * z;
+    const tw = TILE_W * z;
+    const thFull = (TILE_H + 10) * z;
     const skirt = 8 * z;
 
-    // Painter's algorithm back-to-front
     for (let y = 0; y < GRID_SIZE; y++) {
       for (let x = 0; x < GRID_SIZE; x++) {
         const tile = state.grid[y][x];
@@ -105,63 +97,71 @@ export class IsometricRenderer {
         }
 
         if (state.overlay === 'normal') {
-          // Crisp locked-palette procedural pixel-art terrain scaled cleanly at tile center
-          ctx.save();
-          ctx.translate(Math.round(p.x), Math.round(p.y));
-          ctx.scale(z, z);
-          renderProceduralTerrainTile(
-            ctx,
-            0,
-            0,
-            tile,
-            state.rainfallMm,
-            timeSec,
-            tile.structure === 'parit' ? this.getParitAxis(state, x, y) : 'ew'
-          );
-          ctx.restore();
+          const img = this.tileCache.getTile(this.getTileCacheKey(tile, state.rainfallMm));
+          ctx.drawImage(img, Math.round(p.x - hw), Math.round(p.y - hh), Math.ceil(tw), Math.ceil(thFull));
 
-          // Encroached protected forest warning border
-          if (tile.legality === 'protected_forest' && tile.cleared) {
-            ctx.save();
-            ctx.setLineDash([4 * z, 3 * z]);
-            this.drawDiamondOutline(p.x, p.y, hw * 0.9, hh * 0.9, '#ef4444', Math.max(1.2, 1.5 * z));
-            ctx.restore();
+          // Subtle animated ripple shimmer on parit trenches only
+          if (tile.owned && tile.structure === 'parit') {
+            const shift = ((timeSec * 14 + x * 5 + y * 7) % 12) - 6;
+            ctx.fillStyle = '#bae6fd';
+            ctx.fillRect(Math.round(p.x + shift * z - 4 * z), Math.round(p.y - z), Math.ceil(8 * z), Math.ceil(2 * z));
+          }
+
+          // Subtle parcel boundary highlight so expandable plots read clearly
+          if (x % PARCEL_SIZE === 0 || y % PARCEL_SIZE === 0) {
+            ctx.strokeStyle = tile.owned ? 'rgba(74, 222, 128, 0.25)' : 'rgba(148, 163, 184, 0.18)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            if (x % PARCEL_SIZE === 0) {
+              ctx.moveTo(p.x, p.y - hh);
+              ctx.lineTo(p.x - hw, p.y);
+            }
+            if (y % PARCEL_SIZE === 0) {
+              ctx.moveTo(p.x, p.y - hh);
+              ctx.lineTo(p.x + hw, p.y);
+            }
+            ctx.stroke();
+          }
+
+          if (tile.owned && tile.legality === 'protected_forest' && tile.cleared) {
+            this.drawDiamondOutline(p.x, p.y, hw * 0.88, hh * 0.88, '#ef4444', Math.max(1.2, 1.4 * z));
           }
         } else {
           this.drawOverlayDiamond(tile, p.x, p.y, hw, hh, skirt, state, z);
         }
 
-        this.drawTileContent(tile, p.x, p.y, hw, hh, z, timeSec);
+        if (tile.owned) {
+          this.drawTileContent(tile, p.x, p.y, hw, hh, z, timeSec);
+        } else if (x % PARCEL_SIZE === 4 && y % PARCEL_SIZE === 4) {
+          // Compact lock / parcel label at center of unowned 8x8 plots
+          ctx.fillStyle = tile.legality === 'protected_forest' ? '#f87171' : '#94a3b8';
+          ctx.font = `bold ${Math.max(9, Math.round(10 * z))}px sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.fillText(tile.legality === 'protected_forest' ? 'FOREST' : 'BUY/RENT', p.x, p.y + 3);
+        }
       }
     }
 
-    // Draw moving trucks along the main road row (y = 9)
     this.drawTrucks(state, camera, z, timeSec);
 
-    // Hover & selected cursor highlights
     if (state.hoverTile) {
       const hp = gridToScreen(state.hoverTile.x, state.hoverTile.y, camera, this.width, this.height);
-      if (!this.atlas.draw(ctx, 'tile_selection_cursor', hp.x, hp.y, z)) {
-        this.drawDiamondOutline(hp.x, hp.y, hw, hh, 'rgba(255, 255, 255, 0.72)', 1.5);
-      }
+      this.drawDiamondOutline(hp.x, hp.y, hw, hh, 'rgba(255,255,255,0.65)', 1.4);
     }
     if (state.selectedTile) {
       const sp = gridToScreen(state.selectedTile.x, state.selectedTile.y, camera, this.width, this.height);
       this.drawDiamondOutline(sp.x, sp.y, hw, hh, '#fbbf24', 2.4);
     }
 
-    if (state.rainfallMm > 42) {
-      this.drawRain(state.rainfallMm, timeSec);
-    }
+    if (state.rainfallMm > 42) this.drawRain(state.rainfallMm, timeSec);
 
-    // Smoke haze veil when peatland fires are burning
     if (state.hazeLevel > 8) {
-      const alpha = Math.min(0.45, (state.hazeLevel / 100) * 0.48);
+      const alpha = Math.min(0.42, (state.hazeLevel / 100) * 0.45);
       ctx.fillStyle = `rgba(180, 140, 88, ${alpha.toFixed(3)})`;
       ctx.fillRect(0, 0, this.width, this.height);
     }
 
-    // Draw floating feedback popups
+    // Floating popups
     for (let i = this.popups.length - 1; i >= 0; i--) {
       const pop = this.popups[i];
       pop.life -= 0.016;
@@ -176,9 +176,9 @@ export class IsometricRenderer {
       ctx.font = 'bold 12px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillStyle = '#0c1410';
-      ctx.fillText(pop.text, sp.x + 1, sp.y - 24 * z - t * 28 + 1);
+      ctx.fillText(pop.text, sp.x + 1, sp.y - 24 * z - t * 26 + 1);
       ctx.fillStyle = pop.color;
-      ctx.fillText(pop.text, sp.x, sp.y - 24 * z - t * 28);
+      ctx.fillText(pop.text, sp.x, sp.y - 24 * z - t * 26);
       ctx.restore();
     }
   }
@@ -195,266 +195,142 @@ export class IsometricRenderer {
   ): void {
     const ctx = this.ctx;
     const colors = getTerrainColors(tile, state.overlay);
-
+    ctx.fillStyle = colors.left;
     ctx.beginPath();
     ctx.moveTo(cx - hw, cy);
     ctx.lineTo(cx, cy + hh);
     ctx.lineTo(cx, cy + hh + skirt);
     ctx.lineTo(cx - hw, cy + skirt);
     ctx.closePath();
-    ctx.fillStyle = colors.left;
     ctx.fill();
 
+    ctx.fillStyle = colors.right;
     ctx.beginPath();
     ctx.moveTo(cx, cy + hh);
     ctx.lineTo(cx + hw, cy);
     ctx.lineTo(cx + hw, cy + skirt);
     ctx.lineTo(cx, cy + hh + skirt);
     ctx.closePath();
-    ctx.fillStyle = colors.right;
     ctx.fill();
 
+    ctx.fillStyle = tile.owned ? colors.top : '#16201a';
     ctx.beginPath();
     ctx.moveTo(cx, cy - hh);
     ctx.lineTo(cx + hw, cy);
     ctx.lineTo(cx, cy + hh);
     ctx.lineTo(cx - hw, cy);
     ctx.closePath();
-    ctx.fillStyle = colors.top;
     ctx.fill();
-    ctx.lineWidth = Math.max(0.6, 0.8 * z);
     ctx.strokeStyle = colors.stroke;
+    ctx.lineWidth = Math.max(0.6, 0.8 * z);
     ctx.stroke();
   }
 
-  private drawTileContent(
-    tile: Tile,
-    cx: number,
-    cy: number,
-    hw: number,
-    hh: number,
-    z: number,
-    timeSec: number
-  ): void {
+  private drawTileContent(tile: Tile, cx: number, cy: number, hw: number, hh: number, z: number, timeSec: number): void {
     const ctx = this.ctx;
 
-    // Uncleared forest canopy (atlas sprite with procedural fallback)
     if (!tile.cleared) {
-      const forestKey =
-        tile.legality === 'protected_forest'
-          ? 'tile_forest_protected_canopy'
-          : 'tile_forest_legal_uncleared';
-      if (this.atlas.draw(ctx, forestKey, cx, cy, z)) return;
-
-      const canopyColor = tile.legality === 'protected_forest' ? '#14532d' : '#15803d';
-      ctx.fillStyle = canopyColor;
+      const fKey = tile.legality === 'protected_forest' ? 'tile_forest_protected_canopy' : 'tile_forest_legal_uncleared';
+      if (this.atlas.draw(ctx, fKey, cx, cy, z)) return;
+      ctx.fillStyle = tile.legality === 'protected_forest' ? '#14532d' : '#1f5e3b';
       ctx.beginPath();
-      ctx.arc(cx - 5 * z, cy - 5 * z, 8 * z, 0, Math.PI * 2);
-      ctx.arc(cx + 6 * z, cy - 4 * z, 7.5 * z, 0, Math.PI * 2);
-      ctx.arc(cx, cy - 11 * z, 9 * z, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 8 * z, 8 * z, 0, Math.PI * 2);
       ctx.fill();
-      if (tile.legality === 'protected_forest') {
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.arc(cx, cy - 12 * z, 2.2 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
       return;
     }
 
-    // Structures (atlas sprite with procedural fallback)
     if (tile.structure === 'mill_gate') {
       if (this.atlas.draw(ctx, 'building_mill_gate', cx, cy, z)) return;
       ctx.fillStyle = '#d97706';
-      ctx.fillRect(cx - 12 * z, cy - 18 * z, 24 * z, 18 * z);
-      ctx.fillStyle = '#592c17';
-      ctx.fillRect(cx - 14 * z, cy - 22 * z, 28 * z, 5 * z);
+      ctx.fillRect(cx - 10 * z, cy - 16 * z, 20 * z, 16 * z);
       ctx.fillStyle = '#f8fafc';
-      ctx.font = `bold ${Math.max(8, Math.round(7.5 * z))}px sans-serif`;
+      ctx.font = `bold ${Math.max(8, Math.round(7 * z))}px sans-serif`;
       ctx.textAlign = 'center';
-      ctx.fillText('PKS', cx, cy - 7 * z);
+      ctx.fillText('GATE', cx, cy - 5 * z);
       return;
     }
 
     if (tile.structure === 'office') {
       if (this.atlas.draw(ctx, 'building_estate_office', cx, cy, z)) return;
       ctx.fillStyle = '#cbd5e1';
-      ctx.fillRect(cx - 10 * z, cy - 14 * z, 20 * z, 14 * z);
+      ctx.fillRect(cx - 9 * z, cy - 12 * z, 18 * z, 12 * z);
       ctx.fillStyle = '#0c4a6e';
-      ctx.fillRect(cx - 12 * z, cy - 18 * z, 24 * z, 5 * z);
+      ctx.fillRect(cx - 11 * z, cy - 16 * z, 22 * z, 5 * z);
       return;
     }
 
-    if (tile.structure === 'nursery_pad') {
-      if (this.atlas.draw(ctx, 'building_nursery_pad', cx, cy, z)) return;
-      ctx.fillStyle = '#1a241e';
-      ctx.beginPath();
-      ctx.moveTo(cx, cy - hh * 0.7);
-      ctx.lineTo(cx + hw * 0.7, cy);
-      ctx.lineTo(cx, cy + hh * 0.7);
-      ctx.lineTo(cx - hw * 0.7, cy);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#22c55e';
-      for (let i = -1; i <= 1; i++) {
-        ctx.beginPath();
-        ctx.arc(cx + i * 7 * z, cy - 2 * z, 2.5 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      return;
-    }
-
-    // Draw active peatland fire flame flicker
     if (tile.fireIntensity > 0) {
-      const f = Math.sin(timeSec * 14 + tile.x * 3 + tile.y * 5) * 2.5 * z;
-      const fh = (10 + tile.fireIntensity * 0.14) * z + f;
-      ctx.fillStyle = 'rgba(234, 88, 12, 0.9)';
+      const f = Math.sin(timeSec * 12 + tile.x * 3 + tile.y * 5) * 2 * z;
+      ctx.fillStyle = '#ea580c';
       ctx.beginPath();
-      ctx.moveTo(cx - 8 * z, cy + 2 * z);
-      ctx.lineTo(cx, cy - fh);
-      ctx.lineTo(cx + 8 * z, cy + 2 * z);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#facc15';
-      ctx.beginPath();
-      ctx.moveTo(cx - 4 * z, cy + 2 * z);
-      ctx.lineTo(cx, cy - fh * 0.6);
-      ctx.lineTo(cx + 4 * z, cy + 2 * z);
+      ctx.moveTo(cx - 7 * z, cy + 2 * z);
+      ctx.lineTo(cx, cy - 14 * z - f);
+      ctx.lineTo(cx + 7 * z, cy + 2 * z);
       ctx.closePath();
       ctx.fill();
     }
 
-    if (tile.structure === 'parit' || tile.structure === 'road') {
-      return;
-    }
-
-    // Oil palm (sawit) rendering: try atlas first, then crisp procedural fallback
     const palm = tile.palm;
     if (!palm) return;
 
-    const palmKey = this.getPalmSpriteKey(tile);
-    const drewSprite = palmKey ? this.atlas.draw(ctx, palmKey, cx, cy, z) : false;
-
-    if (!drewSprite) {
-      const sway = Math.sin(timeSec * 1.8 + tile.x * 0.9 + tile.y * 0.7) * 1.2 * z;
-
+    const pKey = this.getPalmSpriteKey(tile);
+    if (!pKey || !this.atlas.draw(ctx, pKey, cx, cy, z)) {
       if (palm.stage === 'nursery') {
-        ctx.fillStyle = '#15803d';
-        for (const [ox, oy] of [
-          [-6, 0],
-          [6, 0],
-          [0, -4],
-          [0, 4]
-        ]) {
-          ctx.beginPath();
-          ctx.arc(cx + ox * z, cy + oy * z - 2 * z, 3 * z, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        return;
-      }
-
-      const trunkH =
-        palm.stage === 'tbm' ? 11 * z : palm.stage === 'tm' ? 22 * z : 25 * z;
-      const crownColor =
-        palm.stage === 'senescent'
-          ? '#facc15'
-          : palm.stage === 'tbm'
-            ? '#65a30d'
-            : '#22c55e';
-      const frondRadius = palm.stage === 'tbm' ? 10 * z : 14 * z;
-
-      ctx.strokeStyle = '#573619';
-      ctx.lineWidth = Math.max(2, (palm.stage === 'tbm' ? 2.8 : 4) * z);
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.lineTo(cx + sway * 0.35, cy - trunkH);
-      ctx.stroke();
-
-      const topX = cx + sway * 0.35;
-      const topY = cy - trunkH;
-      ctx.strokeStyle = crownColor;
-      ctx.lineWidth = Math.max(1.5, 2.6 * z);
-      const frondCount = 6;
-      for (let i = 0; i < frondCount; i++) {
-        const ang = (i / frondCount) * Math.PI * 2 + 0.3;
+        ctx.fillStyle = '#65a30d';
+        ctx.fillRect(cx - 5 * z, cy - 4 * z, 4 * z, 4 * z);
+        ctx.fillRect(cx + 1 * z, cy - 2 * z, 4 * z, 4 * z);
+      } else {
+        const th = (palm.stage === 'tbm' ? 10 : palm.stage === 'tm' ? 20 : 23) * z;
+        ctx.strokeStyle = '#573619';
+        ctx.lineWidth = Math.max(2, 3.2 * z);
         ctx.beginPath();
-        ctx.moveTo(topX, topY);
-        ctx.lineTo(
-          topX + Math.cos(ang) * frondRadius,
-          topY + Math.sin(ang) * frondRadius * 0.55 + 2 * z
-        );
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(cx, cy - th);
         ctx.stroke();
-      }
 
-      ctx.fillStyle = palm.stage === 'senescent' ? '#92400e' : '#15803d';
+        ctx.fillStyle = palm.stage === 'senescent' ? '#facc15' : palm.stage === 'tbm' ? '#65a30d' : '#22c55e';
+        ctx.beginPath();
+        ctx.arc(cx, cy - th, (palm.stage === 'tbm' ? 7 : 10) * z, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    if (palm.yieldReadyKg >= 100) {
+      ctx.fillStyle = '#ea580c';
       ctx.beginPath();
-      ctx.arc(topX, topY, 3.2 * z, 0, Math.PI * 2);
+      ctx.arc(cx + 4 * z, cy - 16 * z, 3.4 * z, 0, Math.PI * 2);
       ctx.fill();
     }
-
-    // TBS harvestable badge & senescent alert overlay
-    if (palm.yieldReadyKg >= 100) {
-      if (!this.atlas.draw(ctx, 'palm_tbs_ready_badge', cx + 4 * z, cy - 18 * z, z)) {
-        ctx.fillStyle = '#ea580c';
-        ctx.beginPath();
-        ctx.arc(cx + 4 * z, cy - 18 * z, 3.4 * z, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = Math.max(0.8, 0.9 * z);
-        ctx.stroke();
-      }
-    }
-
     if (palm.stage === 'senescent') {
-      if (!this.atlas.draw(ctx, 'palm_stress_badge', cx - 6 * z, cy - 26 * z, z)) {
-        ctx.fillStyle = '#ef4444';
-        ctx.beginPath();
-        ctx.arc(cx - 6 * z, cy - 26 * z, 3.2 * z, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(cx - 5 * z, cy - 23 * z, 3 * z, 0, Math.PI * 2);
+      ctx.fill();
     }
+    void hw;
+    void hh;
   }
 
   private drawTrucks(state: GameState, camera: CameraState, z: number, timeSec: number): void {
     const ctx = this.ctx;
     const active = state.trucks.filter((t) => t.status !== 'idle');
-
     active.forEach((truck, idx) => {
-      const roadX =
-        truck.status === 'returning'
-          ? truck.tripProgress * 8.5
-          : (1 - truck.tripProgress) * 8.5;
-      const pos = gridToScreen(roadX, 9, camera, this.width, this.height);
+      const roadX = truck.status === 'returning' ? 8 + truck.tripProgress * 4 : 12 - truck.tripProgress * 4;
+      const pos = gridToScreen(roadX, 12, camera, this.width, this.height);
       const yOffset = (idx % 2) * 3 * z - 5 * z;
-
-      const dir = truck.status === 'returning' ? 'se' : 'nw';
-      const truckKey = `truck_${truck.ownership}_${dir}`;
-      if (!this.atlas.draw(ctx, truckKey, pos.x, pos.y + yOffset, z)) {
-        ctx.fillStyle = truck.ownership === 'owned' ? '#0ea5e9' : '#d97706';
-        ctx.fillRect(pos.x - 8 * z, pos.y + yOffset - 6 * z, 16 * z, 8 * z);
-        ctx.fillStyle = '#0c1410';
-        ctx.fillRect(pos.x - 6 * z, pos.y + yOffset + 2 * z, 4 * z, 3 * z);
-        ctx.fillRect(pos.x + 2 * z, pos.y + yOffset + 2 * z, 4 * z, 3 * z);
-      }
-
+      ctx.fillStyle = truck.ownership === 'owned' ? '#0ea5e9' : '#d97706';
+      ctx.fillRect(pos.x - 8 * z, pos.y + yOffset - 6 * z, 16 * z, 8 * z);
       if (truck.status === 'broken_down') {
-        const puff = (timeSec * 12) % 10;
-        ctx.fillStyle = 'rgba(239, 68, 68, 0.85)';
+        const puff = (timeSec * 12) % 8;
+        ctx.fillStyle = '#ef4444';
         ctx.beginPath();
-        ctx.arc(pos.x, pos.y + yOffset - (12 + puff) * z, 4.5 * z, 0, Math.PI * 2);
+        ctx.arc(pos.x, pos.y + yOffset - (12 + puff) * z, 4 * z, 0, Math.PI * 2);
         ctx.fill();
       }
     });
   }
 
-  private drawDiamondOutline(
-    cx: number,
-    cy: number,
-    hw: number,
-    hh: number,
-    stroke: string,
-    lineWidth: number
-  ): void {
+  private drawDiamondOutline(cx: number, cy: number, hw: number, hh: number, stroke: string, lineWidth: number): void {
     const ctx = this.ctx;
     ctx.beginPath();
     ctx.moveTo(cx, cy - hh);
@@ -469,8 +345,8 @@ export class IsometricRenderer {
 
   private drawRain(rainfallMm: number, timeSec: number): void {
     const ctx = this.ctx;
-    const count = Math.min(90, Math.round(rainfallMm * 0.9));
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.28)';
+    const count = Math.min(70, Math.round(rainfallMm * 0.7));
+    ctx.strokeStyle = 'rgba(186, 230, 253, 0.25)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let i = 0; i < count; i++) {

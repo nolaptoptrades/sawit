@@ -274,6 +274,7 @@ export function tickTrucks(state: GameState, deltaHours: number): void {
           const roundedPayout = Math.round(payout);
           state.cash += roundedPayout;
           state.totalRevenue += roundedPayout;
+          if (roundedPayout > 0) state.soldCount++;
           const meanFfa = batchCount > 0 ? avgFfa / batchCount : 0;
 
           pushNotification(

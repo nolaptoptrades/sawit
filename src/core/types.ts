@@ -1,4 +1,5 @@
-export const GRID_SIZE = 20;
+export const GRID_SIZE = 32;
+export const PARCEL_SIZE = 8; // 4x4 = 16 expandable land parcels
 export const TILE_W = 64;
 export const TILE_H = 32;
 
@@ -39,7 +40,10 @@ export type ToolId =
 
 export type OverlayMode = 'normal' | 'water' | 'fertility' | 'road' | 'legality';
 
-export type GameSpeed = 0 | 1 | 2 | 5;
+export type GameSpeed = 0 | 1 | 3 | 10 | 30;
+export type ParcelOwnership = 'unowned' | 'rented' | 'owned';
+export type WorkerTask = 'idle' | 'clear' | 'plant' | 'harvest';
+export type HudTab = 'ops' | 'crew' | 'market' | 'mill';
 
 export interface PalmState {
   stage: PalmStage;
@@ -48,6 +52,17 @@ export interface PalmState {
   yieldReadyKg: number; // Accumulates when TM/senescent
   lastHarvestDay: number;
   fertilizedDaysLeft: number;
+}
+
+export interface LandParcel {
+  px: number; // 0..3
+  py: number; // 0..3
+  ownership: ParcelOwnership;
+  permitType: 'none' | 'legal_hgu' | 'illegal_grab';
+  buyPrice: number;
+  monthlyRent: number;
+  isPeatZone: boolean;
+  isProtectedForest: boolean;
 }
 
 export interface Tile {
@@ -64,6 +79,7 @@ export interface Tile {
   subsidenceMm: number; // peat subsidence tracker if drained too low
   fireIntensity: number; // 0..100 (Phase 1: peatland fire disaster)
   burned: boolean;
+  owned: boolean; // unlocked via parcel buy/rent
 }
 
 export interface TbsBatch {
@@ -108,6 +124,7 @@ export interface LaborState {
   unpaidDaysStreak: number;
   harvestedTodayKg: number;
   dailyCapacityKg: number;
+  assignedTask: WorkerTask;
 }
 
 export interface AuditEvent {
@@ -232,7 +249,14 @@ export interface GameState {
   cpoExportMultiplier: number; // Modified by export_ban / DMO
   fertilizerCostMultiplier: number; // Modified by fertilizer_shock
   wageMultiplier: number; // Modified by wage_hike
+  parcels: LandParcel[];
   grid: Tile[][];
+  hudTab: HudTab;
+  showTutorial: boolean;
+  clearedCount: number;
+  plantedCount: number;
+  harvestedCount: number;
+  soldCount: number;
   tbsBatches: TbsBatch[];
   buyerChannel: BuyerChannel;
   certificationSuspendedDays: number;

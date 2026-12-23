@@ -83,10 +83,10 @@ export function clampCamera(camera: CameraState): void {
 
 export function createInitialCamera(): CameraState {
   // Center roughly on middle of the 20x20 diamond map
-  const center = gridToWorld(GRID_SIZE / 2 - 0.5, GRID_SIZE / 2 - 0.5);
+  const center = gridToWorld(11.5, 11.5);
   return {
     x: center.x,
     y: center.y,
-    zoom: 1.0
+    zoom: 1.1
   };
 }

@@ -16,7 +16,8 @@ export function createInitialLaborState(): LaborState {
     strikeDaysLeft: 0,
     unpaidDaysStreak: 0,
     harvestedTodayKg: 0,
-    dailyCapacityKg: 1200
+    dailyCapacityKg: 1200,
+    assignedTask: 'clear'
   };
 }
 
@@ -55,10 +56,7 @@ export function hireCrewMember(state: GameState): boolean {
 }
 
 export function dismissCrewMember(state: GameState): boolean {
-  if (state.labor.crewCount <= 1) {
-    pushNotification(state, 'Must keep at least 1 pemanen on the estate.', 'warn');
-    return false;
-  }
+  if (state.labor.crewCount <= 0) return false;
   state.labor.crewCount--;
   state.labor.morale = clamp(state.labor.morale - 6, 0, 100);
   state.labor.dailyCapacityKg = computeDailyHarvestCapacity(state);
@@ -118,11 +116,11 @@ export function tickLabor(state: GameState): void {
 
   // Payroll check
   const payroll = getExpectedDailyPayroll(state);
-  if (state.cash >= payroll - 2_000_000) {
+  if (payroll > 0 && state.cash >= payroll - 2_000_000) {
     state.cash -= payroll;
     state.totalExpenses += payroll;
     l.unpaidDaysStreak = 0;
-  } else {
+  } else if (payroll > 0) {
     l.unpaidDaysStreak++;
     l.morale = clamp(l.morale - 9, 0, 100);
     pushNotification(state, `Payroll shortfall! Unpaid streak: ${l.unpaidDaysStreak}d.`, 'danger');
@@ -162,6 +160,7 @@ export function tickLabor(state: GameState): void {
   l.dailyCapacityKg = computeDailyHarvestCapacity(state);
 
   // Strike trigger if morale collapses or payroll bounces repeatedly
+  if (l.crewCount === 0) return;
   const strikeChance =
     l.unpaidDaysStreak >= 2
       ? 0.55

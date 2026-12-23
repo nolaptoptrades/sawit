@@ -23,6 +23,7 @@ import { extinguishTileFire, tickPeatFiresAndHaze, tickRegulations } from './eve
 import { tickMarketAndRival } from './market';
 import { tickPksMill } from './mill';
 import { tickFinance } from './finance';
+import { tickParcelRents } from './parcels';
 import { computeDailyHarvestCapacity, tickLabor } from './labor';
 import { dispatchAvailableTrucks, tickTrucks } from './logistics';
 
@@ -159,6 +160,8 @@ function stepOneDay(state: GameState): void {
   tickMarketAndRival(state);
   tickPksMill(state);
   tickFinance(state);
+  tickParcelRents(state);
+  runAssignedWorkerTasks(state);
 
   dailyFixedCost += Math.round(tbmUpkeepCost);
   if (dailyFixedCost > 0) {
@@ -221,6 +224,7 @@ export function harvestTile(state: GameState, tile: Tile): boolean {
   tile.palm.yieldReadyKg -= mass;
   tile.palm.lastHarvestDay = state.day;
   state.labor.harvestedTodayKg += mass;
+  state.harvestedCount++;
 
   // Pay per-kg premi harvest bonus directly
   const premiCost = mass * state.labor.premiPerKgIdr;
@@ -249,6 +253,10 @@ export function applyToolToTile(state: GameState, tile: Tile, tool: ToolId = sta
 
   state.selectedTile = { x: tile.x, y: tile.y };
 
+  if (!tile.owned) {
+    pushNotification(state, 'Buy or Rent this parcel first to work on it!', 'info');
+    return false;
+  }
   if (tool === 'extinguish') {
     return extinguishTileFire(state, tile);
   }
@@ -269,6 +277,7 @@ export function applyToolToTile(state: GameState, tile: Tile, tool: ToolId = sta
       state.cash -= cost;
       state.totalExpenses += cost;
       tile.cleared = true;
+      state.clearedCount++;
       if (tile.legality === 'protected_forest') {
         state.auditHeat = clamp(state.auditHeat + 8, 0, 100);
         pushNotification(
@@ -292,6 +301,7 @@ export function applyToolToTile(state: GameState, tile: Tile, tool: ToolId = sta
       state.totalExpenses += COSTS.plantCost;
       tile.structure = 'palm';
       tile.burned = false;
+      state.plantedCount++;
       tile.palm = {
         stage: 'nursery',
         ageDays: 0,
@@ -393,6 +403,34 @@ export function applyToolToTile(state: GameState, tile: Tile, tool: ToolId = sta
       tile.roadCondition = 100;
       pushNotification(state, `Repaired road at (${tile.x},${tile.y}) to 100%.`, 'good');
       return true;
+    }
+  }
+}
+
+
+/**
+ * Automated daily worker execution when player assigns crew to Clear, Plant, or Harvest.
+ * Makes worker management genuinely tangible on the map!
+ */
+function runAssignedWorkerTasks(state: GameState): void {
+  const l = state.labor;
+  if (l.crewCount <= 0 || l.strikeDaysLeft > 0 || l.assignedTask === 'idle') return;
+
+  const actionsLeft = Math.max(1, Math.min(4, Math.floor(l.crewCount / 2) || 1));
+  let done = 0;
+
+  for (let y = 0; y < GRID_SIZE && done < actionsLeft; y++) {
+    for (let x = 0; x < GRID_SIZE && done < actionsLeft; x++) {
+      const tile = state.grid[y][x];
+      if (!tile.owned || tile.structure === 'mill_gate' || tile.structure === 'office') continue;
+
+      if (l.assignedTask === 'clear' && !tile.cleared) {
+        if (applyToolToTile(state, tile, 'clear')) done++;
+      } else if (l.assignedTask === 'plant' && tile.cleared && tile.structure === 'none') {
+        if (applyToolToTile(state, tile, 'plant')) done++;
+      } else if (l.assignedTask === 'harvest' && tile.palm && tile.palm.yieldReadyKg >= 120) {
+        if (harvestTile(state, tile)) done++;
+      }
     }
   }
 }
